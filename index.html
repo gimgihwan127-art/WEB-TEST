@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VCC 2025</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;}
+  html,body{
+    background:#000;
+    overflow-x:hidden;
+    height:100%;
+  }
+
+  /* scroll-stage 높이 = 영상 러닝타임을 스크롤에 매핑하는 구간.
+     video-pin(100vh)이 sticky로 붙어있는 동안 이 구간만큼 스크롤이 진행됨.
+     끝까지 스크롤했을 때 딱 마지막 프레임에서 페이지도 끝나도록 구성. */
+  .scroll-stage{
+    position:relative;
+    height:300vh;
+  }
+
+  .video-pin{
+    position:sticky;
+    top:0;
+    height:100vh;
+    width:100%;
+    overflow:hidden;
+    background:#000;
+  }
+
+  video{
+    position:absolute;
+    inset:0;
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    display:block;
+  }
+
+  .preload{
+    position:fixed;
+    inset:0;
+    background:#000;
+    z-index:50;
+    transition:opacity .5s ease;
+  }
+  .preload.hide{opacity:0;pointer-events:none;}
+</style>
+</head>
+<body>
+
+<div class="preload" id="preload"></div>
+
+<div class="scroll-stage" id="stage">
+  <div class="video-pin">
+    <video id="scrubVideo" muted playsinline webkit-playsinline preload="auto">
+      <!-- 뷰포트 폭이 768px 이하면 모바일 전용 소스를 로드, 아니면 데스크톱 소스.
+           브라우저가 로드 시점에 한 번만 매칭하므로 둘 다 동시에 받지 않음. -->
+      <source src="vcc-video-mobile.mp4" type="video/mp4" media="(max-width: 768px)">
+      <source src="vcc-video.mp4" type="video/mp4">
+    </video>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<script>
+gsap.registerPlugin(ScrollTrigger);
+
+const video = document.getElementById('scrubVideo');
+const preload = document.getElementById('preload');
+const stage = document.getElementById('stage');
+
+const isMobile = window.matchMedia('(max-width: 768px)').matches;
+video.poster = isMobile ? 'poster-mobile.jpg' : 'poster.jpg';
+
+let ready = false;
+
+// iOS 등 모바일 브라우저는 한 번도 play()된 적 없는 video는
+// currentTime을 바꿔도 디코더가 준비되지 않아 seek이 느리거나 무시되는 경우가 있음.
+// 소리 없이 즉시 재생→정지해서 디코딩 파이프라인을 미리 켜둠(프라이밍).
+function primeDecoder(){
+  const p = video.play();
+  if (p && p.catch) p.catch(()=>{});
+  requestAnimationFrame(() => video.pause());
+}
+
+function initScrub(){
+  if(ready) return;
+  ready = true;
+  preload.classList.add('hide');
+  primeDecoder();
+
+  let lastTime = -1;
+  // 영상이 30fps로 재인코딩되어 있으므로 그보다 촘촘하게 seek해봐야 어차피
+  // 같은 프레임만 다시 그리는 것 -> 프레임 간격보다 작은 변화는 건너뛰어 seek 횟수를 줄임
+  const FRAME_STEP = 1 / 30;
+
+  ScrollTrigger.create({
+    trigger: stage,
+    start: 'top top',
+    end: 'bottom bottom', // stage 끝 = 스크롤 끝 = 영상 마지막 프레임, 남는 공백 없음
+    scrub: isMobile ? 0.6 : 0.4, // 모바일은 스크롤 이벤트가 더 거칠게 들어오므로 스무딩을 살짝 더 줌
+    onUpdate: (self) => {
+      const duration = video.duration || 0;
+      const target = self.progress * duration;
+      if (Math.abs(target - lastTime) >= FRAME_STEP){
+        video.currentTime = target;
+        lastTime = target;
+      }
+    }
+  });
+}
+
+if (video.readyState >= 1){
+  initScrub();
+} else {
+  video.addEventListener('loadedmetadata', initScrub, {once:true});
+}
+setTimeout(() => { if(!ready) initScrub(); }, 4000);
+
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+  video.muted = true;
+  video.play().catch(()=>{});
+}
+</script>
+</body>
+</html>
